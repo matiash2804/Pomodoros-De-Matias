@@ -1,0 +1,4 @@
+# Development-only tools. Never installed by Vercel (production uses requirements.txt).
+# pgserver bundles a temporary PostgreSQL binary so tests/test_database.py can run
+# against a real PostgreSQL without installing a system service.
+pgserver>=0.1.4

@@ -82,6 +82,52 @@ class ApiGuardTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.json()["database_configured"])
 
+    def test_private_and_internal_files_are_not_served(self):
+        for path in ("/server.py", "/.env", "/tests/test_server.py",
+                     "/migrations/002_neon_baseline.sql",
+                     "/backups/private/002_seed_sessions.sql",
+                     "/Control de horas de estudio (Copia 1) - Hoja 1.csv"):
+            self.assertEqual(self.client.get(path).status_code, 404, path)
+
+    def test_api_responses_are_not_cached(self):
+        response = self.client.get("/api/health")
+        self.assertEqual(response.headers.get("cache-control"), "no-store")
+        self.assertEqual(response.headers.get("x-content-type-options"), "nosniff")
+
+    def test_sessions_return_503_when_database_is_not_configured(self):
+        env = {"POMODORO_ACCESS_PASSWORD": "test-access-password", "POMODORO_SESSION_SECRET": "x" * 48,
+               "POMODORO_ALLOWED_USER_ID": "9b3095b1-d97e-47b4-80be-79325b8f77cb", "DATABASE_URL": ""}
+        with patch.dict("os.environ", env, clear=False):
+            self.client.post("/api/auth/login", json={"password": "test-access-password"})
+            response = self.client.get("/api/sessions")
+        self.assertEqual(response.status_code, 503)
+
+
+class DatabaseConfigTests(unittest.TestCase):
+    def test_remote_connection_defaults_to_tls_and_preserves_provider_parameters(self):
+        conninfo = server.normalize_conninfo(
+            "postgresql://user:pass@ep-x-pooler.us-east-1.aws.neon.tech/neondb?channel_binding=require"
+        )
+        self.assertIn("sslmode=require", conninfo)
+        self.assertIn("channel_binding=require", conninfo)
+        self.assertIn("connect_timeout=8", conninfo)
+
+    def test_provided_sslmode_is_never_weakened(self):
+        conninfo = server.normalize_conninfo(
+            "postgresql://user:pass@ep-x.us-east-1.aws.neon.tech/neondb?sslmode=verify-full"
+        )
+        self.assertIn("sslmode=verify-full", conninfo)
+        self.assertNotIn("sslmode=require", conninfo)
+
+    def test_local_connection_does_not_force_tls(self):
+        conninfo = server.normalize_conninfo("postgresql://postgres@127.0.0.1:5432/postgres")
+        self.assertNotIn("sslmode", conninfo)
+
+    def test_invalid_connection_string_is_rejected(self):
+        with self.assertRaises(server.HTTPException) as raised:
+            server.normalize_conninfo("not a connection string")
+        self.assertEqual(raised.exception.status_code, 503)
+
 
 class FakeResult:
     def __init__(self, row=None, rowcount=1):
