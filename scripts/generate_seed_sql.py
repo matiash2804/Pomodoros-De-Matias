@@ -2,9 +2,17 @@
 
 The generated file contains personal study dates and subjects. It is written to
 backups/private/ (ignored by Git); never move it into the public repository.
+
+For the Neon migration, prefer ``scripts/import_history.py`` (it validates and
+reconciles every source). This generator is kept for reproducibility of the
+historical seed and for a manual, emergency SQL import.
+
+Usage:
+    python scripts/generate_seed_sql.py [--allow-count-change]
 """
 from __future__ import annotations
 
+import argparse
 import csv
 import io
 import sys
@@ -13,6 +21,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "Control de horas de estudio (Copia 1) - Hoja 1.csv"
 OUTPUT = ROOT / "backups" / "private" / "002_seed_sessions.sql"
+EXPECTED_ROWS = 61
+OWNER_PLACEHOLDER = "REPLACE_WITH_POMODORO_OWNER_UUID"
 
 
 def sql_string(value: str) -> str:
@@ -47,9 +57,17 @@ def load_rows() -> list[tuple[str, str, str, int, int]]:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--allow-count-change", action="store_true",
+                        help="no fallar si la fuente ya no tiene exactamente 61 registros")
+    args = parser.parse_args()
+
     rows = load_rows()
-    if len(rows) != 61:
-        raise ValueError(f"Se esperaban 61 registros y se encontraron {len(rows)}.")
+    if len(rows) != EXPECTED_ROWS and not args.allow_count_change:
+        raise ValueError(
+            f"Se esperaban {EXPECTED_ROWS} registros y se encontraron {len(rows)}. "
+            "Revisá la fuente o usá --allow-count-change."
+        )
     total = sum(cycles * duration for _, _, _, cycles, duration in rows)
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     values = ",\n".join(
@@ -57,11 +75,11 @@ def main() -> None:
         for identifier, date, subject, cycles, duration in rows
     )
     script = f"""-- PRIVATE: contains Matias's personal study history. Never commit or share publicly.
--- Run only in the new, independent pomodoro-matias Supabase project.
--- Replace the UUID marker with the sole authorized Supabase Auth user ID first.
+-- Target: Neon PostgreSQL (project POMODORO-MATIAS). Do NOT run on a public schema.
+-- Replace the UUID marker with POMODORO_ALLOWED_USER_ID before executing.
 -- This single INSERT is safe to rerun: matching IDs are updated, foreign-owner IDs are untouched.
 insert into public.pomodoro_sessions (id_estudio,user_id,fecha,materia,cantidad,tiempo)
-select seed.id_estudio, 'REPLACE_WITH_AUTH_USER_UUID'::uuid, seed.fecha, seed.materia, seed.cantidad, seed.tiempo
+select seed.id_estudio, '{OWNER_PLACEHOLDER}'::uuid, seed.fecha, seed.materia, seed.cantidad, seed.tiempo
 from (values
 {values}
 ) as seed(id_estudio,fecha,materia,cantidad,tiempo)
