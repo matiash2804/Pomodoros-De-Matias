@@ -87,7 +87,7 @@ on conflict (id_estudio) do update set fecha=excluded.fecha,materia=excluded.mat
   cantidad=excluded.cantidad,tiempo=excluded.tiempo,updated_at=now()
 where public.pomodoro_sessions.user_id=excluded.user_id;
 """
-    OUTPUT.write_text(script, encoding="utf-8")
+    OUTPUT.write_text(script, encoding="utf-8", newline="\n")
     print(f"rows={len(rows)} minutes={total} hours={total // 60} remainder={total % 60}")
     print(f"generated={OUTPUT}")
 
