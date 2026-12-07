@@ -12,7 +12,7 @@ Se auditó la aplicación real y se completó el desacoplamiento de Supabase:
 - Se creó un esquema canónico para Neon (`002_neon_baseline.sql`) sin `auth.users`, sin RLS y sin extensiones de Supabase.
 - Se conservó `001_pomodoro_sessions.sql` como migración histórica, marcada explícitamente como no ejecutable en Neon.
 - Se implementaron runner de migraciones con checksums, auditoría de fuentes, exportación de solo lectura, importación idempotente y verificación de integridad.
-- Se validó todo con PostgreSQL 16.2 real en una instancia temporal: 48 pruebas aprobadas y una importación real de 61 sesiones / 6.825 minutos, repetida sin duplicados.
+- Se validó todo con PostgreSQL 16.2 real en una instancia temporal: 49 pruebas aprobadas y una importación real de 61 sesiones / 6.825 minutos, repetida sin duplicados.
 - El frontend no se modificó: `app.js`, `index.html` y `styles.css` permanecen intactos.
 
 La aplicación publicada responde hoy `database_configured: false` y `auth_configured: false`. Falta la configuración productiva de Neon y Vercel, y confirmar/exportar la base Supabase anterior. Eso queda detallado para ChatGPT Work.
@@ -108,10 +108,10 @@ Comando:
 python -m unittest discover -s tests -v
 ```
 
-Resultado final: **48 pruebas, 48 aprobadas, 0 fallidas, 0 omitidas**.
+Resultado final: **49 pruebas, 49 aprobadas, 0 fallidas, 0 omitidas**.
 
 - 38 unitarias/con mocks.
-- 10 de integración con PostgreSQL 16.2 real (pgserver 0.1.4, base temporal).
+- 11 de integración con PostgreSQL 16.2 real (pgserver 0.1.4, base temporal).
 - Prueba manual del pipeline CLI: migración dry-run/aplicar/verificar, importación dry-run/aplicar dos veces, verificación final.
 - No se presentan mocks como pruebas contra Neon. Neon alojado y Vercel productivo no fueron probados.
 
@@ -161,7 +161,7 @@ El push de la rama fue exitoso. GitHub redirige el remoto a la variante en minú
 
 1. Verificar/crear el proyecto Neon `POMODORO-MATIAS` (Free, us-east-1, `neondb`).
 2. Guardar cadenas pooled/directa y crear rama `pre-import`.
-3. Crear rol de runtime con DML mínimo (recomendado).
+3. Crear el rol de runtime y, después de aplicar el esquema, otorgarle DML mínimo (recomendado).
 4. Aplicar `scripts/migrate.py`, verificar esquema e idempotencia.
 5. Exportar la base Supabase anterior si existe (`scripts/export_sessions.py`, read-only).
 6. Auditar e importar el historial con `scripts/import_history.py --apply`, repetir y verificar.

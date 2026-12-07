@@ -18,14 +18,15 @@ Marcar cada punto con evidencia real. No avanzar si un paso falla. No publicar c
 - [ ] Confirmar base `neondb`, rama de producción y rol propietario.
 - [ ] Copiar en un gestor de secretos: cadena **pooled** y cadena **directa**.
 - [ ] Crear una rama/snapshot `pre-import` antes de importar.
-- [ ] (Recomendado) Crear rol de runtime con privilegios mínimos:
+- [ ] (Recomendado) Crear el rol de runtime. Ejecutar ahora la creación y los permisos de conexión/esquema:
 
 ```sql
 CREATE ROLE pomodoro_app LOGIN PASSWORD '<GENERAR_Y_GUARDAR>';
 GRANT CONNECT ON DATABASE neondb TO pomodoro_app;
 GRANT USAGE ON SCHEMA public TO pomodoro_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.pomodoro_sessions TO pomodoro_app;
 ```
+
+  El `GRANT` sobre `public.pomodoro_sessions` se ejecuta **después de la Fase 2**, cuando la tabla ya existe (ver más abajo).
 
   El rol de runtime no debe poder hacer DDL. Migraciones/importación usan el rol propietario con la conexión directa.
 
@@ -42,6 +43,11 @@ python scripts/migrate.py --verify-only
 
 - [ ] Confirmar `applied 002_neon_baseline.sql`, 9 columnas y 3 índices.
 - [ ] Ejecutar de nuevo `python scripts/migrate.py` y confirmar `skipped` (idempotencia).
+- [ ] (Si se creó `pomodoro_app`) otorgar DML sobre la tabla ya creada y usar su cadena pooled como `DATABASE_URL` de runtime:
+
+```sql
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.pomodoro_sessions TO pomodoro_app;
+```
 
 ## Fase 3 — Datos históricos
 

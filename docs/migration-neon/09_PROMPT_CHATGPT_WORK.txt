@@ -30,7 +30,7 @@ Estado real al entregar este paquete:
 - El esquema Neon está en migrations/002_neon_baseline.sql.
 - El historial local fue auditado e importado en una base PostgreSQL temporal de prueba: 61 sesiones, 6.825 minutos (113 h 45 min), 250 ciclos, 2 materias, 2025-11-17 a 2026-02-22.
 - La segunda importación insertó 0 y actualizó 61: es idempotente.
-- 48 pruebas automatizadas aprobadas (38 unitarias/mocks + 10 con PostgreSQL 16.2 real).
+- 49 pruebas automatizadas aprobadas (38 unitarias/mocks + 11 con PostgreSQL 16.2 real).
 - La aplicación publicada responde hoy:
   GET /api/health -> {"ok":true,"database_configured":false,"auth_configured":false}
   Es decir: Neon todavía NO está conectado a Vercel.
@@ -98,7 +98,7 @@ La salida debe estar vacía.
 
 3.4 Ejecutar la suite antes de tocar infraestructura:
 python -m unittest discover -s tests -v
-Esperado: 48 pruebas OK. Si no hay pgserver, las 10 de integración se omiten; no las cuentes como aprobadas.
+Esperado: 49 pruebas OK. Si no hay pgserver, las 11 de integración se omiten; no las cuentes como aprobadas.
 
 3.5 Archivos privados:
 El CSV histórico y el seed SQL están ignorados por Git. Si tu clon no los tiene, pedí al usuario que te los entregue por un canal privado. Rutas de referencia:
@@ -133,14 +133,17 @@ Ambas deben incluir sslmode=require y, si Neon lo entrega, channel_binding=requi
 
 4.5 Roles:
 - Rol propietario/admin: para migraciones, importación y backups.
-- Rol de runtime recomendado (privilegios mínimos), ejecutado con el rol propietario:
+- Rol de runtime recomendado (privilegios mínimos). Primero crear el rol y los permisos de conexión/esquema:
 
 CREATE ROLE pomodoro_app LOGIN PASSWORD '<GENERAR_Y_GUARDAR_EN_SECRETOS>';
 GRANT CONNECT ON DATABASE neondb TO pomodoro_app;
 GRANT USAGE ON SCHEMA public TO pomodoro_app;
+
+El GRANT sobre la tabla se ejecuta DESPUÉS de aplicar la migración (sección 5), porque antes la tabla no existe:
+
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.pomodoro_sessions TO pomodoro_app;
 
-El rol de runtime NO debe poder hacer DDL. Si Neon no permite crear roles desde SQL, usá el rol propietario para runtime y documentá la excepción; no agregues privilegios innecesarios.
+Luego usar la cadena pooled del rol pomodoro_app como DATABASE_URL de runtime. El rol de runtime NO debe poder hacer DDL. Si Neon no permite crear roles desde SQL, usá el rol propietario para runtime y documentá la excepción; no agregues privilegios innecesarios.
 
 4.6 Crear una rama Neon de respaldo antes de importar:
 - Neon Console -> Branches -> Create branch -> nombre: pre-import.

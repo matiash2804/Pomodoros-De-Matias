@@ -30,14 +30,14 @@ python -m unittest discover -s tests -v
 Resultado final:
 
 ```text
-Ran 48 tests in 23.225s
+Ran 49 tests in 24.423s
 OK
 ```
 
-- **48 aprobadas**
+- **49 aprobadas**
 - **0 fallidas**
 - **0 omitidas** en la ejecución completa
-- 38 unitarias/con mocks + 10 de integración con PostgreSQL real
+- 38 unitarias/con mocks + 11 de integración con PostgreSQL real
 
 Sin `pgserver` instalado, la clase de integración se omite explícitamente con el mensaje “pgserver no está instalado”; nunca se simula una prueba real.
 
@@ -48,7 +48,7 @@ Sin `pgserver` instalado, la clase de integración se omite explícitamente con 
 | `tests/test_server.py` | 18 | Unitarias, mocks y contrato HTTP |
 | `tests/test_history.py` | 12 | Parsing CSV/SQL, reconciliación, auditoría privada opcional |
 | `tests/test_migrations.py` | 8 | Manifiesto, checksums, envoltura transaccional, ausencia de Supabase |
-| `tests/test_database.py` | 10 | Integración con PostgreSQL real |
+| `tests/test_database.py` | 11 | Integración con PostgreSQL real |
 
 Casos cubiertos:
 
@@ -67,7 +67,8 @@ Casos cubiertos:
 - estadísticas y preservación de fechas calendario (2025-12-31 / 2026-01-01);
 - importación CSV repetida sin duplicados;
 - reintento del ciclo completado sin duplicados;
-- pipeline de importación histórica: 3 filas, segunda ejecución 0 inserts / 3 updates, verificación exacta, rechazo de propietario ajeno, detección de esquema incompleto.
+- pipeline de importación histórica: 3 filas, segunda ejecución 0 inserts / 3 updates, verificación exacta, rechazo de propietario ajeno, detección de esquema incompleto;
+- exportación de solo lectura y reimportación del CSV exportado (round-trip).
 
 ## 4. Prueba manual del pipeline real (61 registros)
 

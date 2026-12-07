@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 import server
+from scripts.export_sessions import export as export_sessions
 from scripts.history import read_csv, reconcile
 from scripts.import_history import ImportFailure, run_import
 from scripts.migrate import (
@@ -238,6 +239,22 @@ class PostgresIntegrationTests(unittest.TestCase):
         parsed, rejected = server.csv_rows(exported.content)
         self.assertEqual(rejected, 0)
         self.assertEqual(len(parsed), 2)
+
+    def test_read_only_export_round_trip(self):
+        for payload in (
+            {"fecha": "2026-01-07", "materia": "Materia de prueba", "cantidad": 1, "tiempo": 25},
+            {"fecha": "2026-01-08", "materia": "Otra materia", "cantidad": 2, "tiempo": 20},
+        ):
+            self.assertEqual(self.client.post("/api/sessions", json=payload).status_code, 201)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "production_export.csv"
+            result = export_sessions(self.uri, output)
+            self.assertEqual(result["count"], 2)
+            self.assertEqual(result["user_ids"], [self.owner])
+            parsed = read_csv(output, "production_export")
+        self.assertEqual(parsed.rejected, [])
+        self.assertEqual(len(parsed.records), 2)
+        self.assertEqual(parsed.records[0].user_id, self.owner)
 
     def test_retrying_a_completed_cycle_does_not_duplicate(self):
         payload = {"id_estudio": "retry-stable-id", "fecha": "2026-01-06",
