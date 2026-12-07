@@ -83,9 +83,9 @@ git fetch origin
 git checkout migration/neon-postgresql
 git log -1 --format="%H %s"
 
-El HEAD debe ser 7cdc518 o un commit posterior que sólo agregue documentación. Verificá con:
+El HEAD debe ser 7cdc518 o un commit posterior que sólo agregue documentación y pruebas. Verificá con:
 git diff --stat 7cdc518..HEAD
-Si ese diff modifica código de aplicación, detenete y reportalo.
+Si ese diff toca server.py, app.js, index.html, styles.css, migraciones o scripts de producción, detenete y reportalo. Los cambios posteriores permitidos son únicamente docs/, README, tests/ y ajustes editoriales de este paquete.
 
 3.2 Python y dependencias:
 - Python 3.11+ local; Vercel usa 3.12 según .python-version.

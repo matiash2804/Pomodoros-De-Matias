@@ -150,8 +150,9 @@ Riesgos residuales:
 | Base | `main` en `368c8679bb2bb76ced2c2efe33dd162910cefd8a` |
 | Commit de implementación | `7cdc518` |
 | Commits temáticos | `209d119`, `7752309`, `3fae647`, `f5af10b`, `7cdc518` |
+| Commits de pruebas/documentación | `d3ff2bc`, `bd7550b` |
 | Push de implementación | OK a `origin/migration/neon-postgresql` |
-| Commit documental | HEAD de la rama posterior a `7cdc518` (sólo docs/README/.vercelignore) |
+| Commit documental | HEAD de la rama posterior a `7cdc518` (sólo docs/README/.vercelignore/tests) |
 | `main` | Sin cambios; no se integró |
 | Force push | No realizado |
 
