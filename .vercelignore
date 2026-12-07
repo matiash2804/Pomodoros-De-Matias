@@ -4,11 +4,20 @@ backups/
 docs/
 tests/
 scripts/
-Control de horas de estudio*.csv
+migrations/
 *.csv
+*.xlsx
 .env
 .env.*
-!.env.example
+.vercel/
+.neon
+*.pem
+*.key
+*.p12
+*.pfx
+*.db
+*.sqlite
+*.sqlite3
 __pycache__/
 *.py[cod]
 .git/
@@ -17,7 +26,6 @@ venv/
 *.dump
 *.backup
 *.bak
+*.sql
 *.sql.gz
 pgdata/
-pomodoro-sesiones.csv
-pomodoro-sesiones.xlsx
