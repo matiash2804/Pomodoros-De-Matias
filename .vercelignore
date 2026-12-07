@@ -1,0 +1,23 @@
+# Keep private/operational files out of every Vercel deployment, even if a local
+# directory is deployed manually instead of through Git.
+backups/
+docs/
+tests/
+scripts/
+Control de horas de estudio*.csv
+*.csv
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.git/
+.venv/
+venv/
+*.dump
+*.backup
+*.bak
+*.sql.gz
+pgdata/
+pomodoro-sesiones.csv
+pomodoro-sesiones.xlsx

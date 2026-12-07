@@ -1,0 +1,367 @@
+PROMPT AUTÓNOMO PARA CHATGPT WORK
+Migración productiva de «Pomodoros de Matías» de Supabase a Neon PostgreSQL
+Versión del paquete: 2026-12-07
+
+====================================================================
+0. ROL Y OBJETIVO
+====================================================================
+
+Actuá como ingeniero de infraestructura y bases de datos. Tu objetivo es completar la migración productiva ya implementada y validada localmente: crear/verificar la infraestructura Neon, aplicar las migraciones, recuperar el historial real, configurar Vercel, publicar la versión preparada y verificar la aplicación publicada.
+
+La aplicación ya fue adaptada y probada. NO tenés que reprogramar el backend ni el frontend. Tu trabajo es de infraestructura, datos y despliegue, siguiendo este procedimiento cerrado.
+
+La migración NO termina hasta que https://pomodoros-de-matias.vercel.app/ funcione con Neon y el historial esté verificado. No declares éxito sin evidencia real.
+
+====================================================================
+1. CONTEXTO EXACTO
+====================================================================
+
+Proyecto: Pomodoros de Matías (Matías Henquín)
+Repositorio: https://github.com/MatiasH2804/Pomodoros-De-Matias
+Rama preparada: migration/neon-postgresql
+Commit de implementación validado: 7cdc518
+Commit base de main antes de la migración: 368c8679bb2bb76ced2c2efe33dd162910cefd8a
+Aplicación publicada: https://pomodoros-de-matias.vercel.app/
+Directorio local de referencia del usuario:
+C:\Users\matih\OneDrive\Documents\Visual Studio\Pruebas Personales Randoms\Pomodoro
+
+Estado real al entregar este paquete:
+- El código ya usa Neon-compatible PostgreSQL estándar (psycopg 3).
+- El esquema Neon está en migrations/002_neon_baseline.sql.
+- El historial local fue auditado e importado en una base PostgreSQL temporal de prueba: 61 sesiones, 6.825 minutos (113 h 45 min), 250 ciclos, 2 materias, 2025-11-17 a 2026-02-22.
+- La segunda importación insertó 0 y actualizó 61: es idempotente.
+- 48 pruebas automatizadas aprobadas (38 unitarias/mocks + 10 con PostgreSQL 16.2 real).
+- La aplicación publicada responde hoy:
+  GET /api/health -> {"ok":true,"database_configured":false,"auth_configured":false}
+  Es decir: Neon todavía NO está conectado a Vercel.
+- Supabase NO fue eliminado ni modificado.
+
+Documentación de transferencia disponible en docs/migration-neon/:
+01_AUDITORIA_INICIAL.md
+02_ARQUITECTURA_FINAL.md
+03_MIGRACIONES_SQL.md
+04_INTEGRIDAD_DATOS.md
+05_CONFIGURACION_VERCEL.md
+06_RESULTADOS_PRUEBAS.md
+07_PLAN_ROLLBACK.md
+08_CHECKLIST_PRODUCCION.md
+09_PROMPT_CHATGPT_WORK.txt
+10_INFORME_FINAL.md
+
+Leé primero 03, 04, 05 y 08 antes de ejecutar. Este prompt resume el procedimiento, pero esos archivos contienen los detalles y hashes.
+
+====================================================================
+2. LÍMITES NO NEGOCIABLES
+====================================================================
+
+NO reconstruyas la aplicación ni reescribas módulos ya terminados.
+NO cambies app.js, index.html, styles.css, sw.js, manifest.json ni icon.svg.
+NO cambies el dominio ni crees un segundo proyecto Vercel.
+NO crees un segundo proyecto Neon si ya existe el correcto.
+NO elimines ni modifiques la base Supabase original.
+NO ejecutes DROP TABLE, TRUNCATE, DROP DATABASE ni borrados masivos en producción.
+NO hagas force push ni reset --hard sobre ramas publicadas.
+NO publiques credenciales, cadenas de conexión, contraseñas, tokens, UUID de propietario, CSV ni dumps en GitHub, chat, capturas, logs o documentación.
+NO subas backups/private, el CSV fuente ni el seed SQL a GitHub.
+NO contrates planes pagos ni habilites funciones de pago sin autorización expresa del usuario.
+NO inventes resultados ni marques verificaciones como hechas sin ejecutarlas.
+NO debilites la seguridad: no agregues OTP, no expongas la base al navegador, no desactives TLS.
+NO uses datos ficticios para simular una migración exitosa. Los fixtures de prueba no cuentan como datos productivos.
+NO borres filas de prueba de otra persona ni “limpies” tablas completas. Sólo eliminá el registro de prueba exacto que vos creaste, con su ID.
+
+Si algo no es accesible, pedí la intervención mínima del usuario y esperá. No adivines credenciales ni resultados.
+
+====================================================================
+3. PREPARACIÓN DEL ENTORNO
+====================================================================
+
+3.1 Clonar y verificar:
+
+git clone https://github.com/MatiasH2804/Pomodoros-De-Matias.git
+cd Pomodoros-De-Matias
+git fetch origin
+git checkout migration/neon-postgresql
+git log -1 --format="%H %s"
+
+El HEAD debe ser 7cdc518 o un commit posterior que sólo agregue documentación. Verificá con:
+git diff --stat 7cdc518..HEAD
+Si ese diff modifica código de aplicación, detenete y reportalo.
+
+3.2 Python y dependencias:
+- Python 3.11+ local; Vercel usa 3.12 según .python-version.
+- pip install -r requirements.txt
+- Para pruebas: pip install -r requirements-dev.txt (pgserver, sólo desarrollo).
+
+3.3 Verificar que app.js, index.html y styles.css no cambiaron:
+git diff --name-only 368c867..HEAD -- app.js index.html styles.css
+La salida debe estar vacía.
+
+3.4 Ejecutar la suite antes de tocar infraestructura:
+python -m unittest discover -s tests -v
+Esperado: 48 pruebas OK. Si no hay pgserver, las 10 de integración se omiten; no las cuentes como aprobadas.
+
+3.5 Archivos privados:
+El CSV histórico y el seed SQL están ignorados por Git. Si tu clon no los tiene, pedí al usuario que te los entregue por un canal privado. Rutas de referencia:
+- <REPO>/Control de horas de estudio (Copia 1) - Hoja 1.csv
+- <REPO>/backups/private/002_seed_sessions.sql
+Hashes SHA-256 esperados:
+- CSV: d51c9ea79f51e472046847af0e2dcd33d13e6fa646f4087c75838a81843ae32f (61 registros)
+- Seed: cc034fb1663b6db60418f5366b4d8a8df141ce746aa916b7e5829e6e3f4913a0 (61 registros)
+No los pegues en el chat ni los subas a GitHub. Verificá los hashes localmente.
+
+====================================================================
+4. INFRAESTRUCTURA NEON
+====================================================================
+
+4.1 Acceder a https://console.neon.tech/ con la cuenta del usuario.
+
+4.2 Antes de crear nada, listar proyectos y buscar uno destinado a este Pomodoro (nombre recomendado: POMODORO-MATIAS). Si existe y está vacío o claramente destinado a esta app, reutilizarlo. Si existe otro proyecto ajeno, no tocarlo.
+
+4.3 Si no existe, crear:
+- Nombre: POMODORO-MATIAS
+  Si el panel rechaza mayúsculas, usar pomodoro-matias y registrar la diferencia.
+- Plan: Free. No upgradear.
+- PostgreSQL: versión estable actual (17 si está disponible).
+- Región: AWS us-east-1, para coincidir con la región por defecto de las funciones Vercel (iad1). Si el panel sólo ofrece otra, elegir la más cercana y documentar la latencia esperada.
+- Base de datos: neondb (por defecto).
+- Rama de producción: main.
+
+4.4 Obtener y guardar en un gestor de secretos, sin mostrarlas en el chat:
+- Cadena POOLED: host contiene "-pooler".
+- Cadena DIRECTA: host sin "-pooler".
+Ambas deben incluir sslmode=require y, si Neon lo entrega, channel_binding=require. No quites parámetros de seguridad.
+
+4.5 Roles:
+- Rol propietario/admin: para migraciones, importación y backups.
+- Rol de runtime recomendado (privilegios mínimos), ejecutado con el rol propietario:
+
+CREATE ROLE pomodoro_app LOGIN PASSWORD '<GENERAR_Y_GUARDAR_EN_SECRETOS>';
+GRANT CONNECT ON DATABASE neondb TO pomodoro_app;
+GRANT USAGE ON SCHEMA public TO pomodoro_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.pomodoro_sessions TO pomodoro_app;
+
+El rol de runtime NO debe poder hacer DDL. Si Neon no permite crear roles desde SQL, usá el rol propietario para runtime y documentá la excepción; no agregues privilegios innecesarios.
+
+4.6 Crear una rama Neon de respaldo antes de importar:
+- Neon Console -> Branches -> Create branch -> nombre: pre-import.
+No importes sin este punto de restauración (o sin un dump previo).
+
+4.7 Variables locales para los scripts (no las escribas en archivos versionados):
+PowerShell:
+$env:DATABASE_URL_UNPOOLED = "<cadena directa>"
+$env:POMODORO_ALLOWED_USER_ID = "<uuid del propietario>"
+$env:DATABASE_URL = "<cadena pooled>"   # sólo si un script lo requiere como fallback
+
+El UUID del propietario:
+- Si conocés el UUID histórico de Supabase, reutilizalo para conservar la propiedad de los datos.
+- Si no, generá uno nuevo una sola vez con:
+  python -c "import uuid; print(uuid.uuid4())"
+- Guardalo en el gestor de secretos. No lo cambies después de importar.
+
+====================================================================
+5. ESQUEMA
+====================================================================
+
+5.1 Dry run:
+python scripts/migrate.py --dry-run
+Esperado: pending 002_neon_baseline.sql con sha256 53fb57276703880cfa92f349464598a75507d3938e24471b1bfc2fd673512b31.
+
+5.2 Aplicar:
+python scripts/migrate.py
+Esperado: applied 002_neon_baseline.sql, "Migraciones aplicadas y esquema verificado."
+
+5.3 Verificar:
+python scripts/migrate.py --verify-only
+Esperado: 9 columnas y 3 índices.
+
+5.4 Idempotencia:
+python scripts/migrate.py
+Esperado: skipped 002_neon_baseline.sql.
+
+5.5 Verificación SQL manual:
+SELECT version, checksum, applied_at FROM public.schema_migrations;
+SELECT column_name, data_type, is_nullable, is_generated
+FROM information_schema.columns
+WHERE table_schema='public' AND table_name='pomodoro_sessions'
+ORDER BY ordinal_position;
+SELECT indexname FROM pg_indexes
+WHERE schemaname='public' AND tablename='pomodoro_sessions';
+
+No ejecutes 001_pomodoro_sessions.sql en Neon: depende de auth.users y RLS de Supabase.
+
+====================================================================
+6. DATOS HISTÓRICOS
+====================================================================
+
+6.1 Prioridad de fuentes:
+1) Exportación de producción de la base anterior (si existe).
+2) CSV original local.
+3) Seed SQL local.
+
+6.2 Determinar si Supabase todavía tiene datos:
+- Si tenés acceso al proyecto Supabase, usá una conexión de sólo lectura y ejecutá:
+  python scripts/export_sessions.py
+  con $env:SOURCE_DATABASE_URL apuntando a esa base.
+- El script abre la conexión en read-only y sólo hace SELECT. Guarda el CSV en backups/private/ (ignorado por Git).
+- Si no hay acceso o la base está vacía, registralo explícitamente. No inventes una exportación.
+
+6.3 Auditar:
+python scripts/audit_history.py
+o, con exportación:
+python scripts/audit_history.py --source-csv backups/private/production_export_....csv
+
+Esperado con sólo fuentes locales:
+- 61 registros
+- 6.825 minutos (113 h 45 min)
+- 250 ciclos
+- 2 materias
+- 2025-11-17 a 2026-02-22
+- 0 duplicados
+- 0 diferencias CSV vs seed
+- 0 conflictos
+
+6.4 Importación en seco:
+python scripts/import_history.py
+o:
+python scripts/import_history.py --source-csv backups/private/production_export_....csv
+
+6.5 Importación real:
+python scripts/import_history.py --source-csv backups/private/production_export_....csv --apply
+o, sin exportación:
+python scripts/import_history.py --apply
+
+Esperado en base vacía con fuentes locales:
+Insertados: 61 | Actualizados: 0 | Conflictos: 0
+
+6.6 Idempotencia: repetir el mismo comando --apply.
+Esperado: Insertados: 0 | Actualizados: 61.
+
+6.7 Verificar:
+python scripts/verify_data.py --expected-report backups/private/import_report_....json
+Esperado: VERIFICACIÓN OK, 1 propietario, 0 filas con total inconsistente.
+
+6.8 Verificación SQL exacta (reemplazar <OWNER_UUID>, no publicarlo):
+SELECT count(*) AS sesiones,
+       sum(total_minutos) AS minutos,
+       sum(cantidad) AS ciclos,
+       count(DISTINCT materia) AS materias,
+       min(fecha) AS primera,
+       max(fecha) AS ultima
+FROM public.pomodoro_sessions
+WHERE user_id = '<OWNER_UUID>';
+
+SELECT count(*) FROM public.pomodoro_sessions
+WHERE total_minutos <> cantidad * tiempo;
+
+SELECT count(DISTINCT user_id) FROM public.pomodoro_sessions;
+
+SELECT id_estudio, count(*) FROM public.pomodoro_sessions
+GROUP BY id_estudio HAVING count(*) > 1;
+
+Esperado con fuentes locales: 61 | 6825 | 250 | 2 | 2025-11-17 | 2026-02-22; luego 0; 1; sin filas.
+Si importaste una exportación, los valores deben coincidir con el informe JSON.
+
+6.9 No importes dos veces fuentes que se superponen sin la reconciliación del script. No concatenes CSV y seed a mano. No borres registros para “cuadrar” números.
+
+====================================================================
+7. VERCEL
+====================================================================
+
+7.1 Acceder a https://vercel.com/dashboard y localizar el proyecto existente que sirve https://pomodoros-de-matias.vercel.app/. No crear otro.
+
+7.2 Configurar variables en Settings -> Environment Variables:
+- DATABASE_URL = cadena pooled de Neon (para el runtime).
+- DATABASE_URL_UNPOOLED = cadena directa (scripts; puede existir también en Vercel).
+- POMODORO_ALLOWED_USER_ID = UUID usado en la importación.
+- POMODORO_ACCESS_PASSWORD = clave larga y única.
+- POMODORO_SESSION_SECRET = al menos 32 bytes aleatorios.
+  Generar: python -c "import secrets; print(secrets.token_urlsafe(48))"
+
+No pongas secretos en vercel.json. No los muestres en capturas.
+
+7.3 Primero Preview:
+- Crear una rama/base Neon aislada para Preview y aplicar allí la migración.
+- Configurar las variables de Preview apuntando a esa base aislada.
+- Desplegar un Preview de migration/neon-postgresql.
+- Verificar /api/health: database_configured=true, auth_configured=true.
+- Probar login, historial, alta, edición, borrado, importación y exportación.
+- Confirmar que las escrituras de Preview NO aparecen en la base principal.
+
+7.4 Producción:
+- Configurar las variables de Production apuntando a la base principal.
+- Integrar la rama en main con merge normal:
+  git checkout main
+  git pull --ff-only origin main
+  git merge --no-ff migration/neon-postgresql
+  git push origin main
+  Sin force push.
+- Verificar que Vercel despliega el proyecto existente y conserva el dominio.
+
+7.5 Si la integración Neon-Vercel inyecta POSTGRES_URL/PG* en lugar de DATABASE_URL/DATABASE_URL_UNPOOLED, crear manualmente las dos variables que la app espera. La app no lee otros nombres.
+
+====================================================================
+8. VERIFICACIÓN PRODUCTIVA
+====================================================================
+
+8.1 GET https://pomodoros-de-matias.vercel.app/api/health
+Esperado: {"ok":true,"database_configured":true,"auth_configured":true}
+
+8.2 Abrir la portada, iniciar sesión con la clave real.
+
+8.3 Verificar historial:
+- Cantidad de sesiones = 61 (o el total del informe si importaste producción).
+- Horas acumuladas = 113 h 45 min (o el total del informe).
+- Primera/última fecha coherentes.
+- Materias y estadísticas cargan.
+
+8.4 Prueba de escritura controlada:
+- Crear una sesión con un ID explícito, por ejemplo WORK-VERIFY-<timestamp>, fecha actual, materia "Verificación migración", cantidad 1, tiempo 1.
+- Recargar la página y confirmar que persiste.
+- Editar la sesión y confirmar el cambio.
+- Confirmar que no hay duplicados de ese ID.
+- Eliminar EXCLUSIVAMENTE ese ID. No borrar otras filas.
+
+8.5 Confirmar que /server.py, /.env, /backups/private/002_seed_sessions.sql, /migrations/002_neon_baseline.sql y /tests/test_server.py devuelven 404.
+
+8.6 Revisar Vercel -> Deployments -> Functions -> Logs:
+- sin errores psycopg;
+- sin 500/503;
+- sin cadenas de conexión en logs.
+
+8.7 Descargar un dump de Neon posterior a la importación y guardarlo en privado:
+pg_dump $env:DATABASE_URL_UNPOOLED --format=custom --file="backups/private/neon_post_import.dump"
+No publicarlo.
+
+====================================================================
+9. SI HAY BLOQUEOS
+====================================================================
+
+- Si no tenés acceso a Neon, Vercel, Supabase o GitHub: pedí exactamente el acceso que falta y detenete. No intentes rodeos.
+- Si faltan archivos privados: indicá las rutas exactas y pedí que el usuario los entregue por un canal privado. No los subas a GitHub.
+- Si el proyecto Neon/Vercel ya existe con otra configuración: inspeccioná antes de crear; no dupliques.
+- Si la base anterior no es accesible: continuá con las fuentes locales, pero registrá que la cobertura de producción no pudo confirmarse.
+- Si una verificación falla: no publiques, no marques éxito. Reportá el fallo con evidencia y aplicá el plan de rollback de docs/migration-neon/07_PLAN_ROLLBACK.md.
+- Si necesitás credenciales: pedí que el usuario las cargue él mismo en Vercel/Neon. No las pegues en el chat.
+
+====================================================================
+10. INFORME QUE DEBÉS ENTREGAR
+====================================================================
+
+Al finalizar, informá con datos reales:
+
+1. Proyecto Neon: nombre, región, base, rama, rol de runtime.
+2. Migración: archivo, SHA-256, resultado, verificaciones.
+3. Datos: fuente usada, cantidad de registros, minutos, ciclos, materias, fechas, duplicados, conflictos.
+4. Diferencia entre lo esperado y lo importado (si hubo exportación de producción).
+5. Variables configuradas en Vercel (nombres, nunca valores) y entornos.
+6. Preview: URL, resultados de las pruebas, aislamiento confirmado.
+7. Producción: commit desplegado, URL, resultado de /api/health, pruebas de escritura/lectura/borrado.
+8. Logs: errores encontrados y resolución.
+9. Backup: ruta privada y fecha del dump.
+10. Rollback: punto de restauración disponible y cómo usarlo.
+11. Riesgos residuales y operaciones pendientes.
+12. Confirmación explícita de que Supabase no fue eliminado ni modificado.
+
+No uses ESTADO C (migración productiva verificada) hasta que la aplicación publicada esté funcionando contra Neon y todas las verificaciones anteriores tengan evidencia.
+
+FIN DEL PROMPT
