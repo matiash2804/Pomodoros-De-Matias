@@ -1,0 +1,7 @@
+# Normalize text files so SQL checksums are identical on every checkout.
+* text=auto eol=lf
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.xlsx binary
+*.ico binary

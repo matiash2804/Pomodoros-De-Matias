@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import io
 import json
+import logging
 import os
 import re
 import time
@@ -15,12 +16,13 @@ from datetime import date, datetime, timezone
 from typing import Annotated, Any
 
 import psycopg
-from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi import Depends, FastAPI, File, HTTPException, Path, Request, Response, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from dotenv import load_dotenv
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(APP_DIR, ".env"))
@@ -28,6 +30,8 @@ app = FastAPI(title="Pomodoro Matías Henquín", version="1.0.0")
 SESSION_COOKIE = "pomodoro_session"
 SESSION_SECONDS = 60 * 60 * 24 * 30
 _login_attempts: dict[str, list[float]] = {}
+logger = logging.getLogger("pomodoro")
+LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1", "host.docker.internal"}
 
 
 class SessionInput(BaseModel):
@@ -129,21 +133,70 @@ def current_user(request: Request) -> str:
     return _session_owner(request.cookies.get(SESSION_COOKIE))
 
 
+def normalize_conninfo(dsn: str) -> str:
+    """Keep the security parameters supplied by the provider and add safe defaults.
+
+    Neon URLs may already carry ``sslmode``, ``channel_binding`` or ``options``.
+    Rebuilding the conninfo with ``make_conninfo`` preserves them instead of
+    forcing a weaker value. Local development/test servers do not have TLS, so
+    ``sslmode`` is only added for remote hosts.
+    """
+    try:
+        options = conninfo_to_dict(dsn)
+    except psycopg.ProgrammingError as exc:
+        raise HTTPException(503, "La configuración de la base de datos no es válida.") from exc
+    host = (options.get("host") or "").split(",")[0].strip().lower()
+    if host not in LOCAL_HOSTS:
+        options.setdefault("sslmode", "require")
+    options.setdefault("connect_timeout", "8")
+    options.setdefault("application_name", "pomodoro-matias")
+    return make_conninfo(**options)
+
+
 def require_database() -> str:
     dsn = os.getenv("DATABASE_URL", "").strip()
     if not dsn:
         raise HTTPException(503, "La base PostgreSQL todavía no está configurada.")
-    return dsn
+    return normalize_conninfo(dsn)
 
 
 def db_connection():
+    """Open one short-lived connection per request, pooled by Neon's endpoint.
+
+    ``prepare_threshold=None`` disables psycopg's server-side prepared
+    statements, which is required behind a transaction-mode pooler such as
+    Neon's ``-pooler`` host. psycopg3's connection context manager commits (or
+    rolls back) and closes the connection, so no connection leaks into the
+    serverless runtime.
+    """
     try:
-        return psycopg.connect(require_database(), connect_timeout=8, application_name="pomodoro-matias",
-                               prepare_threshold=None, sslmode="require")
+        return psycopg.connect(require_database(), prepare_threshold=None)
     except HTTPException:
         raise
     except psycopg.Error as exc:
+        logger.warning("PostgreSQL connection failed: %s", type(exc).__name__)
         raise HTTPException(503, "No se pudo conectar con la base de datos de Pomodoro.") from exc
+
+
+@app.exception_handler(psycopg.Error)
+async def database_error_handler(request: Request, exc: psycopg.Error):
+    logger.exception("PostgreSQL error on %s", request.url.path)
+    unavailable = isinstance(exc, (psycopg.OperationalError, psycopg.InterfaceError))
+    return JSONResponse(
+        status_code=503 if unavailable else 500,
+        content={"detail": "La base de datos no está disponible. Probá de nuevo en unos segundos."
+                 if unavailable else "No se pudo completar la operación en la base de datos."},
+    )
+
+
+@app.middleware("http")
+async def harden_responses(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 UserId = Annotated[str, Depends(current_user)]
@@ -254,12 +307,13 @@ def create_session(data: SessionInput, user_id: UserId):
 
 
 @app.put("/api/sessions/{session_id}")
-def update_session(session_id: str, data: SessionInput, user_id: UserId):
+def update_session(session_id: Annotated[str, Path(min_length=1, max_length=80)],
+                   data: SessionInput, user_id: UserId):
     return {"session": write_session(data, user_id, update_id=session_id)}
 
 
 @app.delete("/api/sessions/{session_id}", status_code=204)
-def delete_session(session_id: str, user_id: UserId):
+def delete_session(session_id: Annotated[str, Path(min_length=1, max_length=80)], user_id: UserId):
     with db_connection() as connection:
         result = connection.execute(
             "DELETE FROM public.pomodoro_sessions WHERE id_estudio=%s AND user_id=%s", (session_id, user_id)
@@ -333,7 +387,14 @@ def csv_rows(file_bytes: bytes) -> tuple[list[dict[str, Any]], int]:
     except UnicodeDecodeError:
         text = file_bytes.decode("cp1252")
     reader = csv.DictReader(io.StringIO(text))
-    fields = {re.sub(r"\s+", "", name or "").lower(): name for name in (reader.fieldnames or [])}
+    fields: dict[str, str] = {}
+    for name in reader.fieldnames or []:
+        fields.setdefault(re.sub(r"\s+", "", name or "").lower(), name)
+    # Older exports used "Tiempo (min)"; keep accepting them so a file
+    # downloaded from the previous deployment can always be re-imported.
+    for alias in ("tiempo(min)", "tiempoenminutos", "duracion"):
+        if "tiempo" not in fields and alias in fields:
+            fields["tiempo"] = fields[alias]
     required = ["idestudio", "fecha", "materia", "cantidad", "tiempo", "totalminutos"]
     if not all(name in fields for name in required):
         raise HTTPException(422, "El CSV no contiene los encabezados esperados.")
@@ -373,23 +434,28 @@ async def import_csv(user_id: UserId, file: UploadFile = File(...)):
     if len(raw) > 5_000_000:
         raise HTTPException(413, "El archivo supera 5 MB.")
     records, rejected = csv_rows(raw)
-    imported = updated = rejected = 0
+    imported = updated = 0
     with db_connection() as connection:
         for item in records:
-            previous = connection.execute("SELECT 1 FROM public.pomodoro_sessions WHERE id_estudio=%s AND user_id=%s", (item["id_estudio"], user_id)).fetchone()
-            result = connection.execute(
+            # One round-trip per row: the upsert reports whether the row was
+            # inserted (xmax = 0) or updated, and returns nothing when the ID
+            # belongs to another owner.
+            row = connection.execute(
                 """INSERT INTO public.pomodoro_sessions (id_estudio,user_id,fecha,materia,cantidad,tiempo)
-                   VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(id_estudio) DO UPDATE SET
-                   fecha=EXCLUDED.fecha,materia=EXCLUDED.materia,cantidad=EXCLUDED.cantidad,tiempo=EXCLUDED.tiempo,
-                   updated_at=now()
-                   WHERE public.pomodoro_sessions.user_id=EXCLUDED.user_id""",
+                   VALUES (%s,%s,%s,%s,%s,%s)
+                   ON CONFLICT (id_estudio) DO UPDATE SET
+                     fecha=EXCLUDED.fecha, materia=EXCLUDED.materia, cantidad=EXCLUDED.cantidad,
+                     tiempo=EXCLUDED.tiempo, updated_at=now()
+                   WHERE public.pomodoro_sessions.user_id=EXCLUDED.user_id
+                   RETURNING (xmax = 0) AS inserted""",
                 (item["id_estudio"], user_id, item["fecha"], item["materia"], item["cantidad"], item["tiempo"]),
-            )
-            if connection.execute("SELECT 1 FROM public.pomodoro_sessions WHERE id_estudio=%s AND user_id=%s", (item["id_estudio"], user_id)).fetchone():
-                updated += int(previous is not None)
-                imported += int(previous is None)
-            else:
+            ).fetchone()
+            if row is None:
                 rejected += 1
+            elif row[0]:
+                imported += 1
+            else:
+                updated += 1
     return {"imported": imported, "updated": updated, "rejected": rejected, "received": imported + updated + rejected}
 
 
@@ -398,7 +464,9 @@ def export_csv(user_id: UserId):
     records = get_sessions(user_id)
     output = io.StringIO(newline="")
     writer = csv.writer(output)
-    writer.writerow(["IDEstudio", "Fecha", "Materia", "Cantidad", "Tiempo (min)", "Total minutos"])
+    # "Tiempo" (not "Tiempo (min)") keeps the exported file re-importable by
+    # /api/import/csv, which requires the original column names.
+    writer.writerow(["IDEstudio", "Fecha", "Materia", "Cantidad", "Tiempo", "Total minutos"])
     for item in records:
         writer.writerow([item["id_estudio"], item["fecha"], item["materia"], item["cantidad"], item["tiempo"], item["total_minutos"]])
     data = ("\ufeff" + output.getvalue()).encode("utf-8")
@@ -430,5 +498,57 @@ def export_xlsx(user_id: UserId):
     return StreamingResponse(output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": "attachment; filename=pomodoro-sesiones.xlsx"})
 
 
-from fastapi.staticfiles import StaticFiles
-app.mount("/", StaticFiles(directory=APP_DIR, html=True), name="static")
+# Only the PWA's public assets are served. Mounting the whole project
+# directory would expose backups, migrations, tests and any local .env file.
+STATIC_FILES = {
+    "index.html": "no-cache",
+    "app.js": "no-cache",
+    "sw.js": "no-cache",
+    "styles.css": "public, max-age=3600",
+    "manifest.json": "public, max-age=3600",
+    "icon.svg": "public, max-age=3600",
+    "Darkardo.jpg": "public, max-age=3600",
+}
+
+
+def static_file(filename: str) -> FileResponse:
+    path = os.path.join(APP_DIR, filename)
+    if not os.path.isfile(path):
+        raise HTTPException(404, "No encontrado.")
+    return FileResponse(path, headers={"Cache-Control": STATIC_FILES[filename]})
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/index.html", include_in_schema=False)
+def index_page():
+    return static_file("index.html")
+
+
+@app.get("/app.js", include_in_schema=False)
+def app_script():
+    return static_file("app.js")
+
+
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    return static_file("sw.js")
+
+
+@app.get("/styles.css", include_in_schema=False)
+def styles():
+    return static_file("styles.css")
+
+
+@app.get("/manifest.json", include_in_schema=False)
+def manifest():
+    return static_file("manifest.json")
+
+
+@app.get("/icon.svg", include_in_schema=False)
+def icon():
+    return static_file("icon.svg")
+
+
+@app.get("/Darkardo.jpg", include_in_schema=False)
+def background():
+    return static_file("Darkardo.jpg")

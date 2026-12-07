@@ -1,3 +1,9 @@
+-- LEGACY / HISTORICAL MIGRATION — SUPABASE ONLY. DO NOT RUN ON NEON.
+-- This file depends on auth.users, auth.uid() and Supabase RLS roles. It is
+-- kept unchanged for traceability and for a Supabase-side rollback/reference.
+-- The Neon schema lives in 002_neon_baseline.sql and is applied through
+-- migrations/neon.txt.
+--
 -- Independent Pomodoro schema. Run only in the dedicated pomodoro-matias project.
 create extension if not exists pgcrypto;
 

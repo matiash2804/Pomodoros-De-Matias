@@ -11,3 +11,14 @@ backups/
 node_modules/
 *.log
 Control de horas de estudio (Copia 1) - Hoja 1.csv
+Control de horas de estudio*.csv
+pomodoro-sesiones.csv
+pomodoro-sesiones.xlsx
+*.dump
+*.backup
+*.bak
+*.sql.gz
+pgdata/
+.neon
+*.pem
+*.key
