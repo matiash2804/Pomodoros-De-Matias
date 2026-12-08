@@ -29,3 +29,5 @@ venv/
 *.sql
 *.sql.gz
 pgdata/
+.agents/
+skills-lock.json
