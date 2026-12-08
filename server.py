@@ -3,12 +3,21 @@ import base64, csv, hashlib, hmac, io, json, os, re, secrets, time, uuid
 from datetime import date
 from typing import Annotated
 from fastapi import Cookie, FastAPI, File, HTTPException, Request, Response, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, FileResponse
+from pathlib import Path
 from openpyxl import Workbook
 from psycopg_pool import ConnectionPool
 from psycopg.rows import dict_row
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+@app.get("/")
+def index(): return FileResponse(Path(__file__).parent / "index.html")
+
+@app.get("/{asset}")
+def static_asset(asset: str):
+    if asset not in {"app.js", "styles.css", "Darkardo.jpg", "icon.svg", "manifest.json", "sw.js"}: raise HTTPException(404)
+    return FileResponse(Path(__file__).parent / asset)
+
 COOKIE, TTL = "pomodoro_session", 60 * 60 * 24 * 30
 pool = None
 

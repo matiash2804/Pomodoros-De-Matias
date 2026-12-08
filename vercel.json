@@ -1,1 +1,1 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","functions":{"server.py":{"maxDuration":30}}}
+{"$schema":"https://openapi.vercel.sh/vercel.json","functions":{"server.py":{"maxDuration":30,"includeFiles":"{index.html,app.js,styles.css,Darkardo.jpg,icon.svg,manifest.json,sw.js}"}}}
