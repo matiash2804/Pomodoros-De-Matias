@@ -1,5 +1,5 @@
 """Private Pomodoros API, built from scratch on Neon PostgreSQL."""
-import base64, csv, hashlib, hmac, io, json, os, re, secrets, time
+import base64, csv, hashlib, hmac, io, json, os, re, secrets, time, uuid
 from datetime import date
 from typing import Annotated
 from fastapi import Cookie, FastAPI, File, HTTPException, Request, Response, UploadFile
@@ -62,10 +62,14 @@ def logout(response: Response): response.delete_cookie(COOKIE,path="/"); return 
 def list_sessions(pomodoro_session: Annotated[str|None,Cookie()] = None): return {"sessions":records(current(pomodoro_session))}
 @app.post("/api/sessions")
 async def create_session(request: Request, pomodoro_session: Annotated[str|None,Cookie()] = None):
-    owner=current(pomodoro_session); fecha,materia,cantidad,tiempo=valid(await request.json())
+    owner=current(pomodoro_session); data=await request.json(); fecha,materia,cantidad,tiempo=valid(data)
+    try: ident=str(uuid.UUID(str(data.get("id_estudio") or uuid.uuid4())))
+    except ValueError: raise HTTPException(422,"Identificador inválido.")
     with db().connection() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute("SELECT 'Est'||lpad((coalesce(max(nullif(regexp_replace(id_estudio, '\\D', '', 'g'), '')::int),0)+1)::text,3,'0') AS id FROM pomodoro.study_sessions WHERE owner_id=%s", (owner,)); ident=cur.fetchone()["id"]
-        cur.execute("INSERT INTO pomodoro.study_sessions(id_estudio,owner_id,fecha,materia,cantidad,tiempo) VALUES(%s,%s,%s,%s,%s,%s) RETURNING id_estudio,fecha,materia,cantidad,tiempo", (ident,owner,fecha,materia,cantidad,tiempo)); return {"session":record(cur.fetchone())}
+        cur.execute("INSERT INTO pomodoro.study_sessions(id_estudio,owner_id,fecha,materia,cantidad,tiempo) VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT (owner_id,id_estudio) DO NOTHING RETURNING id_estudio,fecha,materia,cantidad,tiempo", (ident,owner,fecha,materia,cantidad,tiempo)); row=cur.fetchone()
+        if not row:
+            cur.execute("SELECT id_estudio,fecha,materia,cantidad,tiempo FROM pomodoro.study_sessions WHERE owner_id=%s AND id_estudio=%s", (owner,ident)); row=cur.fetchone()
+        return {"session":record(row)}
 @app.put("/api/sessions/{ident}")
 async def update_session(ident: str, request: Request, pomodoro_session: Annotated[str|None,Cookie()] = None):
     owner=current(pomodoro_session); fecha,materia,cantidad,tiempo=valid(await request.json())
