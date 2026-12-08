@@ -1,4 +1,4 @@
-const CACHE_NAME = "pomodoro-static-v2";
+const CACHE_NAME = "pomodoro-static-v3";
 const STATIC_ASSETS = ["/", "/styles.css", "/app.js", "/manifest.json", "/icon.svg"];
 
 self.addEventListener("install", (event) => {

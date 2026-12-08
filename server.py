@@ -1,5 +1,5 @@
 """Private Pomodoros API, built from scratch on Neon PostgreSQL."""
-import csv, io, os, re, uuid
+import csv, io, os, re, uuid, hmac
 from datetime import date
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse, FileResponse
@@ -45,6 +45,30 @@ def records(owner):
 
 @app.get("/api/sessions")
 def list_sessions(): return {"sessions":records(owner())}
+
+@app.post("/api/sessions/delete-all")
+async def delete_all(request: Request):
+    data = await request.json()
+    code = str(data.get("code", ""))
+    expected = env("POMODORO_DELETE_CODE")
+    error = None
+    deleted = 0
+    with db().connection() as conn, conn.transaction(), conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("INSERT INTO pomodoro.delete_attempts (owner_id) VALUES (%s) ON CONFLICT DO NOTHING", (owner(),))
+        cur.execute("SELECT attempts, locked_until, locked_until > now() AS locked FROM pomodoro.delete_attempts WHERE owner_id=%s FOR UPDATE", (owner(),))
+        attempt = cur.fetchone()
+        if attempt["locked"]:
+            error = (429, "Demasiados intentos. Esperá 15 minutos y volvé a intentar.")
+        elif not hmac.compare_digest(code.encode(), expected.encode()):
+            cur.execute("UPDATE pomodoro.delete_attempts SET attempts=CASE WHEN locked_until IS NOT NULL AND locked_until <= now() THEN 1 ELSE attempts+1 END, locked_until=CASE WHEN (CASE WHEN locked_until IS NOT NULL AND locked_until <= now() THEN 1 ELSE attempts+1 END) >= 5 THEN now()+interval '15 minutes' ELSE NULL END WHERE owner_id=%s", (owner(),))
+            error = (403, "Código incorrecto.")
+        else:
+            cur.execute("UPDATE pomodoro.delete_attempts SET attempts=0, locked_until=NULL WHERE owner_id=%s", (owner(),))
+            cur.execute("DELETE FROM pomodoro.study_sessions WHERE owner_id=%s", (owner(),))
+            deleted = cur.rowcount
+    if error: raise HTTPException(*error)
+    return {"deleted": deleted}
+
 @app.post("/api/sessions")
 async def create_session(request: Request):
     owner_id=owner(); data=await request.json(); fecha,materia,cantidad,tiempo=valid(data)
