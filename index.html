@@ -15,16 +15,11 @@
   <header class="topbar">
     <a class="brand" href="#inicio" aria-label="Pomodoro Matías Henquín, inicio"><span class="brand-mark">P</span><span><strong>MATÍAS HENQUÍN</strong><small>ESTUDIO CON INTENCIÓN</small></span></a>
     <nav aria-label="Navegación principal"><a href="#resumen">Resumen</a><a href="#temporizador">Temporizador</a><a href="#historial">Historial</a></nav>
-    <div class="account-area"><span id="connection" class="connection"><i></i><span>Comprobando conexión</span></span><button id="accountButton" class="text-button" type="button" hidden>Cerrar sesión</button></div>
+    <div class="account-area"><span id="connection" class="connection"><i></i><span>Comprobando conexión</span></span></div>
   </header>
 
   <main id="inicio" class="page-shell">
-    <section id="authPanel" class="auth-panel panel">
-      <div class="auth-copy"><p class="eyebrow">TU ESPACIO PERSONAL</p><h1>Un ciclo a la vez.</h1><p>Ingresá tu clave personal. La sesión permanece abierta en este dispositivo y tus datos se sincronizan con tu base privada.</p></div>
-      <form id="loginForm" class="login-form"><label for="accessPassword">Clave personal</label><input id="accessPassword" type="password" autocomplete="current-password" placeholder="Tu clave de acceso" required><button id="loginButton" class="button button-gold" type="submit">Entrar a Pomodoro</button><p id="loginMessage" class="form-message" role="status"></p></form>
-    </section>
-
-    <div id="appShell" hidden>
+    <div id="appShell">
       <section class="welcome-row"><div><p class="eyebrow">TU RITMO, TUS DATOS</p><h1>Buenas, Matías<span class="gold-dot">.</span></h1><p class="muted">Cada sesión cuenta. Mirá lo que construiste.</p></div><div class="today-chip"><span class="today-icon">✦</span><span><small>HOY</small><strong id="todayLabel">—</strong></span></div></section>
 
       <section id="resumen" class="metrics-grid" aria-label="Estadísticas principales">
