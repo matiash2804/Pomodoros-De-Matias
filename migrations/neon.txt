@@ -1,4 +1,0 @@
-# Ordered list of migrations to apply on Neon PostgreSQL.
-# 001_pomodoro_sessions.sql is the legacy Supabase definition and must NOT be
-# applied to Neon (it references auth.users and Supabase RLS policies).
-002_neon_baseline.sql
